@@ -17,7 +17,7 @@ die() { echo "error: $*" >&2; exit 1; }
 command -v dkms >/dev/null || die "dkms not installed"
 [ -d "/lib/modules/$kver/build" ] || die "kernel headers for $kver not installed"
 
-# 1. DKMS module (rebuilds the whole snd-soc-sdw-utils with the patch applied).
+# 1. DKMS module (rebuilds the whole soundwire-intel with the 83SN quirk applied).
 # Remove every previously-registered version first (a re-vendor may have bumped
 # PACKAGE_VERSION), so no stale version is left shadowing the module.
 echo "==> installing DKMS module $pkg/$ver"
@@ -31,7 +31,7 @@ dkms build "$pkg/$ver"
 dkms install "$pkg/$ver"
 
 # 2. verify the DKMS module wins over the in-tree one
-got="$(modinfo -n snd-soc-sdw-utils 2>/dev/null || true)"
+got="$(modinfo -n soundwire-intel 2>/dev/null || true)"
 case "$got" in
 	*/updates/dkms/*) echo "==> active module: $got" ;;
 	*) die "DKMS module not preferred (modinfo -> ${got:-none}); check depmod search order" ;;

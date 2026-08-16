@@ -12,19 +12,22 @@ Temporary Linux fix for dead speakers on the Lenovo Yoga Pro 7i 15IPH11
 (DMI product `83SN`, 2026, Panther Lake).
 
 Verified on CachyOS (Arch), kernel 7.1.8, Realtek codecs RT721 + RT1320.
-The same crash is reported on the ASUS UX8407AA (thesofproject/linux#5837),
-so the kernel part may help other machines. The UCM part is specific to the
-RT721 + RT1320 codec pair.
+
+The kernel part matches DMI product `83SN` only. Another machine with the same
+crash (for example the ASUS UX8407AA, thesofproject/linux#5837) needs its own
+DMI entry, or the generic filter variant at tag `filter-approach` (see
+Alternative). The UCM part is specific to the RT721 + RT1320 codec pair.
 
 ## The issue
 
 The firmware declares two Realtek jack codecs on SoundWire link 3: RT721
 (real) and RT722 (phantom). Only RT721 attaches. RT722 stays `UNATTACHED`
 because the silicon is absent. The kernel still builds a jack DAI link for the
-phantom. Two DAI links then carry the same name `SDW3-Playback-SimpleJack`.
-The duplicate name fails card registration with `-EEXIST`. The `sof_sdw`
-probe fails with `-12`. No SOF audio card registers. The speakers ride the
-RT1320 amp on that missing card, so they go silent. HDMI audio is unaffected.
+phantom `_ADR`. Two DAI links then carry the same name
+`SDW3-Playback-SimpleJack`. The duplicate name fails card registration with
+`-EEXIST`. The `sof_sdw` probe fails with `-12`. No SOF audio card registers.
+The speakers ride the RT1320 amp on that missing card, so they go silent. HDMI
+audio is unaffected.
 
 A second gap follows once the card registers: ALSA UCM ships no
 `codecs/rt721+rt1320/init.conf`, so audio still does not reach the speaker
@@ -34,14 +37,16 @@ amp.
 
 Two parts:
 
-- Kernel module. Rebuild `snd-soc-sdw-utils` with a one-function patch. The
-  patch adds `is_peripheral_attached()` to `asoc_sdw_parse_sdw_endpoints()`
-  and skips the endpoints of an `UNATTACHED` peripheral. The phantom jack DAI
-  is never built, so the name collision disappears. The patch adapts Sergey
-  Lebedev's unmerged upstream patch (see Credit). Delivery is a DKMS package.
-  It rebuilds the module from kernel sources vendored under `dkms/` and
-  overrides the in-tree module on the stock kernel. It rebuilds on every
-  kernel bump.
+- Kernel module. Rebuild `soundwire-intel` with a one-entry DMI quirk. The
+  patch adds an `adr_remap` entry to `dmi-quirks.c` that matches DMI product
+  `83SN` and remaps the phantom RT722 `_ADR` (`0x000330025d072201`) to `0`.
+  The existing `find_slave()` treats a zero address as absent, so the ghost is
+  dropped before a Slave device is created. It never enters the `sof_sdw`
+  peripheral list, so the duplicate DAI is never built and the name collision
+  disappears. This is the per-machine DMI-quirk mechanism the SOF/SoundWire
+  maintainers prefer. Delivery is a DKMS package. It rebuilds the module from
+  kernel sources vendored under `dkms/` and overrides the in-tree module on
+  the stock kernel. It rebuilds on every kernel bump.
 - UCM drop-in. Add `/usr/share/alsa/ucm2/codecs/rt721+rt1320/init.conf`. It
   includes the RT1320 amp init, so pipewire exposes a real speaker sink.
 
@@ -58,8 +63,9 @@ sudo ./install.sh
 Reboot. Then verify:
 
 ```
-cat /proc/asound/cards         # a sof-soundwire card appears
-speaker-test -Dpulse -c2 -l1   # sound from the speakers
+cat /proc/asound/cards               # a sof-soundwire card appears
+ls /sys/bus/soundwire/devices        # no sdw:0:3:025d:0722:01 (phantom gone)
+speaker-test -Dpulse -c2 -l1         # sound from the speakers
 ```
 
 ## Remove
@@ -78,33 +84,33 @@ loudly. A kernel that does not still builds, and shadows the in-tree module (see
 "When upstream fixes it"). Re-vendor on an API break:
 
 1. Get the kernel source that matches your running kernel version.
-2. Copy `sound/soc/sdw_utils/*.c` and `soc_sdw_rt_amp_coeff_tables.h` into
-   `dkms/sdw_utils/`, and `sound/soc/codecs/rt1308.h` into `dkms/codecs/`.
-3. Reconcile `dkms/Makefile`: its object list must match the new kernel's
-   `sound/soc/sdw_utils/Makefile`. A bump can add, drop, or rename a file.
+2. Copy these files from `drivers/soundwire/` into `dkms/` (flat):
+   `intel.c`, `intel_ace2x.c`, `intel_ace2x_debugfs.c`, `intel_auxdevice.c`,
+   `intel_init.c`, `dmi-quirks.c`, `intel_bus_common.c`, and the headers
+   `bus.h`, `cadence_master.h`, `intel.h`, `intel_auxdevice.h`.
+3. Reconcile `dkms/Makefile`: its `soundwire-intel-y` object list must match
+   the new kernel's `drivers/soundwire/Makefile`. A bump can add, drop, or
+   rename a file.
 4. Apply the patch from the repo root. It may need hand-application if the
    upstream context drifted:
    ```
-   patch -p4 -d dkms/sdw_utils < patch/soc_sdw_utils-skip-unattached-soundwire-ghost.patch
+   patch -p3 -d dkms < patch/dmi-quirks-83sn-drop-phantom-rt722.patch
    ```
-5. Re-add the change-notice comment at the top of `dkms/sdw_utils/soc_sdw_utils.c`.
-   The fresh copy drops it.
-6. Set `PACKAGE_VERSION` in `dkms/dkms.conf` to the new kernel version.
-7. Run `sudo ./install.sh`.
+5. Set `PACKAGE_VERSION` in `dkms/dkms.conf` to the new kernel version.
+6. Run `sudo ./install.sh`.
 
 ## When upstream fixes it
 
-Drop this fix once the kernel and ALSA ship their own. This package rebuilds the
-frozen module on every kernel, so it shadows the in-tree module until you remove
-it. Recheck after a major kernel bump.
+Drop this fix once the kernel ships its own. This package rebuilds the frozen
+module on every kernel, so it shadows the in-tree module until you remove it.
+Recheck after a major kernel bump.
 
-Kernel side. Watch for a status or `UNATTACHED` filter in
-`asoc_sdw_parse_sdw_endpoints()` (`sound/soc/sdw_utils/soc_sdw_utils.c`), or an
-`83SN` entry in `drivers/soundwire/dmi-quirks.c`, in your kernel tree. To
-confirm on the machine: run `sudo ./uninstall.sh`, reboot the new stock
-kernel, then `cat /proc/asound/cards`. A `sof-soundwire` card without this
-module means the kernel fix landed. Leave the module removed. If the card is
-gone, reinstall with `sudo ./install.sh`.
+Kernel side. Watch for an `83SN` entry in `drivers/soundwire/dmi-quirks.c`, or
+any other `UNATTACHED`/phantom handling that drops the RT722, in your kernel
+tree. To confirm on the machine: run `sudo ./uninstall.sh`, reboot the new
+stock kernel, then `cat /proc/asound/cards`. A `sof-soundwire` card without
+this module means the kernel fix landed. Leave the module removed. If the card
+is gone, reinstall with `sudo ./install.sh`.
 
 UCM side. When `alsa-ucm-conf` ships `codecs/rt721+rt1320/init.conf`, its
 package install conflicts with our file (Arch `pacman` reports a file-exists
@@ -114,10 +120,28 @@ error). Remove our drop-in and take the packaged version:
 sudo rm /usr/share/alsa/ucm2/codecs/rt721+rt1320/init.conf
 ```
 
+## Alternative: runtime filter
+
+Tag `filter-approach` holds an earlier implementation. It overrides
+`snd-soc-sdw-utils` with Sergey Lebedev's runtime filter, which skips the
+endpoints of any `UNATTACHED` SoundWire peripheral. It is not tied to a DMI
+id, so it fixes any machine with a phantom `UNATTACHED` endpoint, not just the
+83SN. It vendors more files (the whole `sdw_utils` module) and is further from
+eventual upstream. `main` uses the DMI quirk because it is smaller, 83SN-exact,
+and the mechanism maintainers prefer. Check out the tag if you need the generic
+variant:
+
+```
+git checkout filter-approach
+```
+
 ## Credit
 
-- Kernel patch adapts Sergey Lebedev's "[PATCH 2/3] ASoC: sdw_utils: skip
-  endpoints of a peripheral that is not on the bus"
+- DMI quirk entry for `drivers/soundwire/dmi-quirks.c`. The `adr_remap`
+  mechanism and `find_slave()` zero-address drop are existing kernel infra;
+  this adds one table entry.
+- The `filter-approach` tag adapts Sergey Lebedev's "[PATCH 2/3] ASoC:
+  sdw_utils: skip endpoints of a peripheral that is not on the bus"
   (patchwork.kernel.org, message id `20260804225853.31585-3-lsa.uz@pm.me`).
   Unmerged at time of writing.
 - Vendored sources under `dkms/` are from the Linux kernel, GPL-2.0-only.

@@ -1,0 +1,75 @@
+soundwire: dmi-quirks - drop the phantom RT722 on the Lenovo Yoga Pro 7 83SN
+
+Out-of-tree patch for the Lenovo Yoga Pro 7i 15IPH11 (DMI 83SN, Panther Lake).
+Adds one adr_remap entry to the existing SoundWire DMI quirk table.
+
+Problem (proven on 83SN, boot test 2026-08-16): the BIOS declares two Realtek
+SDCA jack codecs on SoundWire link 3 that differ only in part id - RT721
+(0x0721, real) and a phantom RT722 (0x0722). Only RT721 enumerates. The RT722
+_ADR still builds a second SDW3-Playback-SimpleJack DAI, so RT721's real jack
+on the same link collides: two DAI links share one name -> -EEXIST at
+snd_soc_register_card() -> sof_sdw probe fails (-12) -> no audio card at all.
+The speakers ride the RT1320 amp on that missing card, so they go silent. HDMI
+(NVidia HDA) is unaffected.
+
+Fix: remap the phantom _ADR (0x000330025d072201) to 0. The existing
+find_slave() in drivers/soundwire/slave.c already treats a 0 address as
+absent (`if (!addr) return false`), so the ghost is dropped before a Slave
+device is created and never enters the sof_sdw peripheral list. No
+infrastructure backport is needed; the whole change is one table entry.
+
+This is the per-machine DMI-quirk mechanism the SOF/SoundWire maintainers
+prefer over a generic runtime filter. It supersedes the earlier
+snd-soc-sdw-utils UNATTACHED-endpoint filter (repo tag `filter-approach`),
+which stays available for machines whose phantom cannot be pinned by DMI.
+
+_ADR 0x000330025d072201 = link 3, version 3, unique 0, mfg 0x025d (Realtek),
+part 0x0722, class 0x01. Derived from the sysfs modalias sdw:m025Dp0722v03c01
+and the sdw.h field masks, cross-checked against the existing hp_omen_16
+link-3 entry.
+
+--- a/drivers/soundwire/dmi-quirks.c
++++ b/drivers/soundwire/dmi-quirks.c
+@@ -90,6 +90,26 @@
+ 	{}
+ };
+
++/*
++ * The Lenovo Yoga Pro 7 15IPH11 (DMI product 83SN, Panther Lake) declares a
++ * phantom Realtek RT722 (part id 0x0722) on SoundWire link 3, next to the real
++ * RT721 (0x0721) and RT1320 (0x1320). The RT722 never attaches, but its _ADR
++ * still builds a second SDW3-Playback-SimpleJack DAI, so sof_sdw card
++ * registration fails with -EEXIST and no audio card registers. Remap the ghost
++ * _ADR to 0: find_slave() then drops it before a Slave device is created.
++ *
++ * _ADR 0x000330025d072201 = link 3, version 3, unique 0, mfg 0x025d (Realtek),
++ * part 0x0722, class 0x01.
++ */
++static const struct adr_remap lenovo_yoga_83sn[] = {
++	/* drop phantom rt722-sdca on link3 */
++	{
++		0x000330025d072201ull,
++		0x0
++	},
++	{}
++};
++
+ static const struct dmi_system_id adr_remap_quirk_table[] = {
+ 	/* TGL devices */
+ 	{
+@@ -164,6 +184,15 @@
+ 		},
+ 		.driver_data = (void *)hp_omen_16,
+ 	},
++	/* PTL devices */
++	{
++		/* Lenovo Yoga Pro 7 15IPH11 (83SN): drop phantom RT722 on link3 */
++		.matches = {
++			DMI_MATCH(DMI_SYS_VENDOR, "LENOVO"),
++			DMI_MATCH(DMI_PRODUCT_NAME, "83SN"),
++		},
++		.driver_data = (void *)lenovo_yoga_83sn,
++	},
+ 	{}
+ };
+
