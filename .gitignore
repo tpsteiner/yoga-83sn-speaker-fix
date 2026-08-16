@@ -1,0 +1,11 @@
+# DKMS / kbuild out-of-tree build artifacts (if built in place)
+*.o
+*.ko
+*.mod
+*.mod.c
+*.mod.o
+*.cmd
+.*.cmd
+*.symvers
+modules.order
+.tmp_versions/
