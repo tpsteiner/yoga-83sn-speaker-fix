@@ -128,12 +128,32 @@ endpoints of any `UNATTACHED` SoundWire peripheral. It is not tied to a DMI
 id, so it fixes any machine with a phantom `UNATTACHED` endpoint, not just the
 83SN. It vendors more files (the whole `sdw_utils` module) and is further from
 eventual upstream. `main` uses the DMI quirk because it is smaller, 83SN-exact,
-and the mechanism maintainers prefer. Check out the tag if you need the generic
-variant:
+and the mechanism maintainers prefer.
+
+`filter-approach` is a tag, not a branch. To build the filter variant from a
+clone:
 
 ```
-git checkout filter-approach
+git checkout filter-approach   # detached HEAD is expected for a tag
+sudo ./install.sh              # installs sdw-utils-83snfix + the UCM drop-in
 ```
+
+Reboot. Return to the DMI quirk with `git checkout main`.
+
+Switching an already-installed system between the two is not just a checkout.
+Each variant ships a different DKMS package (`sdw-intel-83snfix` for the quirk,
+`sdw-utils-83snfix` for the filter), and `install.sh` / `uninstall.sh` each
+manage only their own package. Remove the current one before installing the
+other, running each script from its matching checkout:
+
+```
+sudo ./uninstall.sh            # from the current checkout: removes its module + UCM
+git checkout filter-approach   # the other variant (or: git checkout main)
+sudo ./install.sh              # installs it + reinstates the UCM drop-in
+```
+
+Reboot after switching. Both variants share the same UCM drop-in, so
+`uninstall.sh` removing it and `install.sh` re-adding it is expected.
 
 ## Credit
 
