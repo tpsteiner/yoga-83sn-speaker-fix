@@ -14,9 +14,10 @@ Temporary Linux fix for dead speakers on the Lenovo Yoga Pro 7i 15IPH11
 Verified on CachyOS (Arch), kernel 7.1.8, Realtek codecs RT721 + RT1320.
 
 The kernel part matches DMI product `83SN` only. Another machine with the same
-crash (for example the ASUS UX8407AA, thesofproject/linux#5837) needs its own
-DMI entry, or the generic filter variant at tag `filter-approach` (see
-Alternative). The UCM part is specific to the RT721 + RT1320 codec pair.
+crash (for example the ASUS UX8407AA,
+[thesofproject/linux#5837](https://github.com/thesofproject/linux/issues/5837))
+needs its own DMI entry, or the generic filter variant at tag `filter-approach`
+(see Alternative). The UCM part is specific to the RT721 + RT1320 codec pair.
 
 ## The issue
 
@@ -105,16 +106,25 @@ Drop this fix once the kernel ships its own. This package rebuilds the frozen
 module on every kernel, so it shadows the in-tree module until you remove it.
 Recheck after a major kernel bump.
 
-Kernel side. Watch for an `83SN` entry in `drivers/soundwire/dmi-quirks.c`, or
-any other `UNATTACHED`/phantom handling that drops the RT722, in your kernel
-tree. To confirm on the machine: run `sudo ./uninstall.sh`, reboot the new
-stock kernel, then `cat /proc/asound/cards`. A `sof-soundwire` card without
-this module means the kernel fix landed. Leave the module removed. If the card
-is gone, reinstall with `sudo ./install.sh`.
+Kernel side. Watch mainline
+[`drivers/soundwire/dmi-quirks.c`](https://github.com/torvalds/linux/blob/master/drivers/soundwire/dmi-quirks.c)
+for a `LENOVO` product `83SN` entry (sibling Panther Lake Lenovo entries such
+as `83QK` and `83SF` already live there), or any other `UNATTACHED`/phantom
+handling that drops the RT722. The fix is usually developed first in the SOF
+tree, so track the discussion at
+[thesofproject/linux#5837](https://github.com/thesofproject/linux/issues/5837).
+To confirm on the machine: run `sudo ./uninstall.sh`, reboot the new stock
+kernel, then `cat /proc/asound/cards`. A `sof-soundwire` card without this
+module means the kernel fix landed. Leave the module removed. If the card is
+gone, reinstall with `sudo ./install.sh`.
 
-UCM side. When `alsa-ucm-conf` ships `codecs/rt721+rt1320/init.conf`, its
-package install conflicts with our file (Arch `pacman` reports a file-exists
-error). Remove our drop-in and take the packaged version:
+UCM side. Watch the
+[`alsa-ucm-conf` codecs directory](https://github.com/alsa-project/alsa-ucm-conf/tree/master/ucm2/codecs)
+for a `rt721+rt1320` entry. It ships `rt721` and `rt1320` separately, but not
+the combined path this machine's `spk:rt721+rt1320` component needs. When
+`alsa-ucm-conf` ships `codecs/rt721+rt1320/init.conf`, its package install
+conflicts with our file (Arch `pacman` reports a file-exists error). Remove our
+drop-in and take the packaged version:
 
 ```
 sudo rm /usr/share/alsa/ucm2/codecs/rt721+rt1320/init.conf
@@ -162,10 +172,12 @@ Reboot after switching. Both variants share the same UCM drop-in, so
   this adds one table entry.
 - The `filter-approach` tag adapts Sergey Lebedev's "[PATCH 2/3] ASoC:
   sdw_utils: skip endpoints of a peripheral that is not on the bus"
-  (patchwork.kernel.org, message id `20260804225853.31585-3-lsa.uz@pm.me`).
-  Unmerged at time of writing.
+  ([lore.kernel.org](https://lore.kernel.org/alsa-devel/20260804225853.31585-3-lsa.uz@pm.me/),
+  message id `20260804225853.31585-3-lsa.uz@pm.me`). Unmerged at time of
+  writing.
 - Vendored sources under `dkms/` are from the Linux kernel, GPL-2.0-only.
-- Upstream crash report: thesofproject/linux#5837.
+- Upstream crash report:
+  [thesofproject/linux#5837](https://github.com/thesofproject/linux/issues/5837).
 
 ## License
 
