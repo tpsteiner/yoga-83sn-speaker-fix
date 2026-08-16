@@ -1,3 +1,11 @@
+> # ⚠️ WARNING: BUILT ENTIRELY BY AI
+>
+> Every part of this repository - the kernel patch, the vendored module, the
+> DKMS packaging, the UCM drop-in, the shell scripts, and this README - was
+> written by an AI agent. A human ran it and confirmed the speakers work, but
+> you should read and understand it yourself before you build it into your
+> kernel or run the scripts as root. Provided as-is, no warranty.
+
 # yoga-83sn-speaker-fix
 
 Temporary Linux fix for dead speakers on the Lenovo Yoga Pro 7i 15IPH11
